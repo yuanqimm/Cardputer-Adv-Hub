@@ -25,10 +25,14 @@ public:
         if (screen_==4) SdStorage::update();
         if (screen_==7) Recorder::update();
         if (screen_ != Desktop) return false;
-        const uint32_t phase = millis() % 3000;
-        const uint8_t next = phase < 1500 ? 0 : phase < 1900 ? 1 : phase >= 2350 && phase < 2450 ? 2 : 0;
-        if (next == idleFrame_) return false;
-        idleFrame_ = next;
+        const uint32_t now = millis();
+        if (!idleStarted_) {
+            idleStarted_ = true;
+            idleSince_ = now;
+        }
+        if (now - idleSince_ < EousIdle::cycle[idleStep_].ms) return false;
+        idleSince_ = now;
+        idleStep_ = (idleStep_ + 1) % (sizeof(EousIdle::cycle) / sizeof(EousIdle::cycle[0]));
         return true;
     }
     void onInput(const InputEvent& e) override {
@@ -148,7 +152,9 @@ public:
     }
 private:
     static constexpr uint8_t Desktop = 0, Menu = 8;
-    uint8_t idleFrame_ = 0;
+    uint8_t idleStep_ = 0;
+    uint32_t idleSince_ = 0;
+    bool idleStarted_ = false;
     uint8_t screen_=Desktop,selected_=0,setting_=0,irButton_=0;
     bool diagnostics_=false;
     bool confirmUsbStop_=false;
@@ -160,10 +166,14 @@ private:
         if(screen_==1) SshService::disconnect();
         if(screen_==4) SdStorage::end();
         if(screen_==7) Recorder::end();
-        KeyboardManager::setActive(false); screen_=destination;
+        enter(destination);
     }
     void enter(uint8_t page) {
         screen_=page;
+        if (page == Desktop) {
+            idleStep_ = 0;
+            idleStarted_ = false;
+        }
         KeyboardManager::setActive(page==2);
         if(page==4) SdStorage::begin();
         if(page==7) Recorder::begin();
@@ -176,12 +186,12 @@ private:
     void drawDesktop() {
         Ui::header("Cardputer Hub");
         const uint16_t colors[] = {Ui::background(), 0x1082, 0x4208, 0xff59, 0xfb84, 0xc746};
-        const auto& sprite = EousIdle::frames[idleFrame_];
-        for (int y = 0; y < 48; ++y) {
-            for (int x = 0; x < 48; ++x) {
-                const uint8_t pair = sprite[y * 24 + x / 2];
-                const uint8_t color = x % 2 ? pair & 15 : pair >> 4;
-                if (color) Ui::canvas().fillRect(72 + x*2, 21 + y*2, 2, 2, colors[color]);
+        const auto& rows = EousIdle::rows[EousIdle::cycle[idleStep_].frame];
+        for (int y = 0; y < 100; ++y) {
+            const uint16_t row = rows[y];
+            for (uint16_t pos = EousIdle::offsets[row]; pos < EousIdle::offsets[row + 1]; pos += 3) {
+                const uint8_t* run = EousIdle::runs + pos;
+                Ui::canvas().fillRect(76 + run[0], 20 + y, run[1], 1, colors[run[2]]);
             }
         }
         Ui::footer("Enter: applications");
