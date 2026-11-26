@@ -19,4 +19,9 @@ const char* buttonLabel(uint8_t index);
 void nextProfile();
 void previousProfile();
 bool loadProfile();
+bool openFile(const char* path);
+void closeFile();
+size_t fileKeyCount();
+const char* fileKeyName(size_t key);
+const char* sendFileKey(size_t key);
 }

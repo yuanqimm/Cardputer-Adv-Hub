@@ -5,7 +5,7 @@
 namespace FileManager {
 struct Entry { String name; uint32_t size; bool directory; };
 // Lists use bounded memory and expose a continuation marker for large folders.
-bool list(const String& directory, const String& afterName = "", bool afterDirectory = false);
+bool list(const String& directory, const String& afterName = "", bool afterDirectory = false, bool irOnly = false);
 const std::vector<Entry>& entries();
 bool more();
 void releaseList();

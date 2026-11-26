@@ -3,6 +3,7 @@
 #define IR_TX_PIN 44
 
 #include "core/IrRemote.h"
+#include "core/FlipperIr.h"
 #include "core/Storage.h"
 #include <IRremote.hpp>
 #include <ArduinoJson.h>
@@ -32,6 +33,9 @@ std::vector<Profile> profiles;
 size_t selected = 0;
 String message = "Demo codes: configure SD";
 bool initialized = false;
+String remotePath;
+size_t remoteBytes = 0;
+std::vector<FlipperIr::Key> remoteKeys;
 
 bool number(JsonVariantConst value, uint32_t maximum, uint32_t& result) {
     if (value.is<uint32_t>()) {
@@ -256,6 +260,57 @@ void sendButton(uint8_t index) {
         break;
     }
     message = "Sent: " + button.label;
+}
+
+void closeFile() {
+    remotePath = ""; remoteBytes = 0;
+    std::vector<FlipperIr::Key>().swap(remoteKeys);
+}
+bool openFile(const char* path) {
+    closeFile();
+    if (!Storage::appAccessAllowed()) { message = "USB owns SD"; return false; }
+    File file = SD.open(path, FILE_READ);
+    if (!file || file.isDirectory()) { message = "Cannot open IR file"; return false; }
+    const char* error = FlipperIr::index(file, file.size(), remoteKeys);
+    if (error) { closeFile(); message = error; return false; }
+    remotePath = path; remoteBytes = file.size();
+    return true;
+}
+size_t fileKeyCount() { return remoteKeys.size(); }
+const char* fileKeyName(size_t key) {
+    return key < remoteKeys.size() ? remoteKeys[key].name.c_str() : "";
+}
+const char* sendFileKey(size_t key) {
+    if (!initialized || key >= remoteKeys.size()) return "No IR button selected";
+    if (!Storage::appAccessAllowed()) return "USB owns SD";
+    File file = SD.open(remotePath, FILE_READ);
+    if (!file || file.size() != remoteBytes || !file.seek(remoteKeys[key].start)) return "Reopen IR file";
+    FlipperIr::Signal signal;
+    const char* error = FlipperIr::read(file, remoteKeys[key], signal);
+    if (error) return error;
+    if (!signal.durations.empty()) {
+        if (!ledcSetup(SEND_LEDC_CHANNEL, signal.hz, 8)) return "Cannot set IR carrier";
+        ledcAttachPin(IR_TX_PIN, SEND_LEDC_CHANNEL);
+        const unsigned duty = std::max(1L, lroundf(signal.duty * 255));
+        uint32_t deadline = micros();
+        bool mark = true;
+        for (uint32_t duration : signal.durations) {
+            ledcWrite(SEND_LEDC_CHANNEL, mark ? duty : 0);
+            deadline += duration;
+            const int32_t remaining = static_cast<int32_t>(deadline - micros());
+            if (remaining > 0) delayMicroseconds(remaining);
+            mark = !mark;
+        }
+        ledcWrite(SEND_LEDC_CHANNEL, 0);
+    } else if (signal.protocol == "NEC") {
+        IrSender.sendNEC(signal.address, signal.command, 0);
+    } else if (signal.protocol == "Samsung32") {
+        IrSender.sendSamsung(signal.address, signal.command, 0);
+    } else {
+        const int bits = signal.protocol == "SIRC" ? 12 : signal.protocol == "SIRC15" ? 15 : 20;
+        IrSender.sendSony(signal.address, signal.command, 2, bits);
+    }
+    return "Sent";
 }
 
 bool loadProfile() {

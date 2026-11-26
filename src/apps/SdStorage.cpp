@@ -1,5 +1,6 @@
 #include "app/SdStorage.h"
 #include "core/FileManager.h"
+#include "core/IrRemote.h"
 #include "core/FilePath.h"
 #include "core/TextCursor.h"
 #include "core/Storage.h"
@@ -10,13 +11,20 @@
 #include <cctype>
 
 namespace {
-enum class View { Browser, Menu, Name, Delete, Info, Text, Edit, Discard, Audio, Video, Copy };
+enum class View { Browser, Menu, Name, Delete, Info, Text, Edit, Discard, Audio, Video, Remote, Copy };
 enum class NameAction { Folder, Text, Rename };
 struct Marker { String name; bool directory; };
 View view = View::Browser;
 NameAction nameAction = NameAction::Folder;
 String directory = "/", selectedPath, selectedName, input, text, clipboard, notice;
 Marker marker{"", false};
+bool irPicker = false;
+size_t remoteKey = 0;
+// Keep the two entry points' directory and pagination positions independently.
+String alternateDirectory = "/";
+Marker alternateMarker{"", false};
+size_t alternateSelected = 0;
+std::vector<Marker> alternateBatches;
 std::vector<Marker> previousBatches;
 bool selectedDirectory = false, cut = false, modified = false, discardHome = false;
 bool active = false, wasAccessible = true;
@@ -33,10 +41,10 @@ String joined(const String& name) { return FilePath::join(directory.c_str(), nam
 void resetBatch() { marker = {"", false}; std::vector<Marker>().swap(previousBatches); selected = 0; }
 void reload(bool first = false) {
     if (first) resetBatch();
-    if (!FileManager::list(directory, marker.name, marker.directory)) {
+    if (!FileManager::list(directory, marker.name, marker.directory, irPicker)) {
         notice = FileManager::status();
         // A PC may have moved or removed this directory while sharing.
-        if (accessible() && directory != "/") { directory = "/"; resetBatch(); FileManager::list(directory); }
+        if (accessible() && directory != "/") { directory = "/"; resetBatch(); FileManager::list(directory, "", false, irPicker); }
     }
     const size_t count = FileManager::entries().size() + (FileManager::more() ? 1 : 0);
     selected = count ? std::min(selected, count-1) : 0;
@@ -63,6 +71,7 @@ void previousBatch() {
     marker = previousBatches.back(); previousBatches.pop_back(); selected = 0; reload();
 }
 void backToBrowser() {
+    IrRemote::closeFile();
     MediaPlayer::stop(); VideoPlayer::stop();
     text = ""; modified = false; notice = ""; reload();
 }
@@ -72,7 +81,11 @@ void openSelected() {
     notice = "";
     if (selectedDirectory) { directory = selectedPath; reload(true); return; }
     const auto type = FilePath::kind(selectedPath.c_str());
-    if (type == FilePath::Kind::Audio || type == FilePath::Kind::Video || type == FilePath::Kind::Image) {
+    if (type == FilePath::Kind::IrRemote) {
+        FileManager::releaseList();
+        if (IrRemote::openFile(selectedPath.c_str())) { remoteKey = 0; view = View::Remote; }
+        else { reload(); notice = IrRemote::status(); view = View::Info; }
+    } else if (type == FilePath::Kind::Audio || type == FilePath::Kind::Video || type == FilePath::Kind::Image) {
         MediaPlayer::stop(); VideoPlayer::stop();
         // Cardputer has no PSRAM: don't keep directory strings during decoding.
         FileManager::releaseList();
@@ -169,7 +182,7 @@ void edit(const InputEvent& e, char key) {
 void browserRows() {
     const auto& entries = FileManager::entries();
     const size_t count = entries.size()+(FileManager::more()?1:0);
-    if (!count) { Ui::line(55,"Empty folder",Ui::muted()); Ui::line(75,"M: menu / create files"); return; }
+    if (!count) { Ui::line(55,"Empty folder",Ui::muted()); Ui::line(75,irPicker ? "No .ir files here" : "M: menu / create files"); return; }
     const size_t top = selected / Rows * Rows;
     for (size_t row=0; row<Rows && top+row<count; ++row) {
         const size_t index = top+row;
@@ -189,8 +202,17 @@ void browserRows() {
 }
 }
 namespace SdStorage {
-void begin() { active = true; wasAccessible = accessible(); notice = ""; reload(); }
+void begin(bool irOnly) {
+    if (irOnly != irPicker) {
+        std::swap(directory, alternateDirectory);
+        std::swap(marker, alternateMarker);
+        std::swap(selected, alternateSelected);
+        previousBatches.swap(alternateBatches);
+    }
+    irPicker = irOnly;
+    active = true; wasAccessible = accessible(); notice = ""; reload(); }
 void end() {
+    IrRemote::closeFile();
     active = false; FileManager::cancel(); MediaPlayer::stop(); VideoPlayer::stop();
     FileManager::releaseList(); text = ""; modified = false; view = View::Browser;
 }
@@ -200,7 +222,7 @@ void update() {
     if (access != wasAccessible) {
         wasAccessible = access;
         if (access) { notice = "SD returned to device"; reload(true); }
-        else { MediaPlayer::stop(); VideoPlayer::stop(); FileManager::cancel(); FileManager::releaseList(); }
+        else { IrRemote::closeFile(); MediaPlayer::stop(); VideoPlayer::stop(); FileManager::cancel(); FileManager::releaseList(); }
     }
     if (view == View::Copy && !FileManager::busy()) { const String result = FileManager::status(); reload(); notice = result; }
 }
@@ -245,6 +267,23 @@ Exit onInput(const InputEvent& e) {
         else if (view == View::Audio && e.key == '-') MediaPlayer::setVolume(std::max(0,MediaPlayer::volume()-5));
         return Exit::None;
     }
+    if (view == View::Remote) {
+        const size_t count = IrRemote::fileKeyCount();
+        if (!e.repeat && (escape(e) || e.key == '\b')) backToBrowser();
+        else if (count) {
+            const size_t first = remoteKey / 9 * 9;
+            if (up(e,key)) remoteKey = (remoteKey + count - 1) % count;
+            else if (down(e,key)) remoteKey = (remoteKey + 1) % count;
+            else if (e.code == 0x4f && first + 9 < count) remoteKey = first + 9;
+            else if (e.code == 0x50 && first >= 9) remoteKey = first - 9;
+            else if (!e.repeat && e.key == '\n') notice = IrRemote::sendFileKey(remoteKey);
+            else if (!e.repeat && key >= '1' && key <= '9' && first + key - '1' < count) {
+                remoteKey = first + key - '1';
+                notice = IrRemote::sendFileKey(remoteKey);
+            }
+        }
+        return Exit::None;
+    }
     if (view == View::Text) {
         if (!e.repeat && key == 'e') { view = View::Edit; cursor = 0; notice = ""; }
         else if (up(e,key) && textScroll) --textScroll;
@@ -264,7 +303,7 @@ Exit onInput(const InputEvent& e) {
     if (up(e,key) && count) selected = (selected+count-1)%count;
     else if (down(e,key) && count) selected = (selected+1)%count;
     else if (!e.repeat && e.key == '\n') openSelected();
-    else if (!e.repeat && (key == 'm')) {
+    else if (!e.repeat && !irPicker && key == 'm') {
         const auto& entries = FileManager::entries();
         selectedName = selected < entries.size() ? entries[selected].name : String();
         menuItem = 0; notice = ""; view = View::Menu;
@@ -273,14 +312,14 @@ Exit onInput(const InputEvent& e) {
         if (directory == "/") return Exit::Menu;
         directory = FilePath::parent(directory.c_str()).c_str(); notice = ""; reload(true);
     } else if (!e.repeat && key == 'r') { notice = ""; reload(true); }
-    else if (!e.repeat && key == 'v') paste();
-    else if (!e.repeat && e.ctrl && (key == 'c' || key == 'x')) toClipboard(key == 'x');
+    else if (!e.repeat && !irPicker && key == 'v') paste();
+    else if (!e.repeat && !irPicker && e.ctrl && (key == 'c' || key == 'x')) toClipboard(key == 'x');
     else if (!e.repeat && e.code == 0x4f) nextBatch();
     else if (!e.repeat && e.code == 0x50) previousBatch();
     return Exit::None;
 }
 void draw() {
-    Ui::header("SD Storage",Ui::Icon::Storage);
+    Ui::header(irPicker ? "Choose .ir remote" : "SD Storage",Ui::Icon::Storage);
     if (!accessible()) {
         Ui::line(40,Storage::available()?"SD shared with computer":"No SD card",Ui::warning());
         Ui::line(62,Storage::available()?"Safely eject on PC first":"Insert FAT32 SD and reboot");
@@ -292,7 +331,7 @@ void draw() {
         Ui::line(22,breadcrumb.c_str(),Ui::info()); Ui::divider(33); browserRows();
         snprintf(row,sizeof(row),"%u/%u%s  %s",static_cast<unsigned>(FileManager::entries().empty()?0:selected+1),static_cast<unsigned>(FileManager::entries().size()),FileManager::more()?"+":"",clipboard.isEmpty()?"":(cut?"[Cut]":"[Copy]"));
         Ui::line(111,notice.length()?notice.c_str():row,Ui::muted());
-        Ui::footer("Enter:open M:menu BS:up R:refresh");
+        Ui::footer(irPicker ? "Enter:open BS:up R:refresh" : "Enter:open M:menu BS:up R:refresh");
     } else if (view == View::Menu) {
         Ui::header("File actions",Ui::Icon::File);
         Ui::line(23,selectedName.isEmpty()?directory.c_str():selectedName.c_str(),Ui::muted());
@@ -324,6 +363,21 @@ void draw() {
         Ui::divider(32);
         showText(); Ui::line(111,notice.c_str(),Ui::warning());
         Ui::footer(view==View::Edit?"Ctrl+S:save Esc:back Arrows:cursor":"W/S:scroll E:edit BS:back");
+    } else if (view == View::Remote) {
+        Ui::header(selectedName.c_str(),Ui::Icon::Infrared);
+        const size_t count = IrRemote::fileKeyCount(), first = remoteKey / 9 * 9;
+        snprintf(row,sizeof(row),"Page %u/%u   %.25s",unsigned(first/9+1),unsigned((count+8)/9),IrRemote::fileKeyName(remoteKey));
+        Ui::line(24,row,Ui::info());
+        for (size_t i=first; i<std::min(first+9,count); ++i) {
+            int col = (i-first)%3, line = (i-first)/3;
+            int x=4+col*78, y=42+line*20;
+            const bool focus=i==remoteKey;
+            Ui::card(x,y,76,18,focus);
+            snprintf(row,sizeof(row),"%u %.35s",unsigned(i-first+1),IrRemote::fileKeyName(i));
+            Ui::label(x+3,y+5,70,row,focus?Ui::onSelected():Ui::text(),focus?Ui::selected():Ui::surface());
+        }
+        Ui::line(108,notice.c_str(),Ui::warning());
+        Ui::footer("1-9/OK:send L/R:page BS:files");
     } else if (view == View::Audio) {
         Ui::header("Audio",Ui::Icon::Audio);
         Ui::line(24,selectedName.c_str());

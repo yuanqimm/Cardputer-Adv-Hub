@@ -1,7 +1,7 @@
 #pragma once
 #include "core/InputManager.h"
 namespace SdStorage {
-void begin();
+void begin(bool irOnly = false);
 void end();
 void update();
 void draw();

@@ -39,7 +39,7 @@ void finishCopy(bool success, const char* text) {
 }
 }
 namespace FileManager {
-bool list(const String& directory, const String& afterName, bool afterDirectory) {
+bool list(const String& directory, const String& afterName, bool afterDirectory, bool irOnly) {
     releaseList();
     if (!ready() || !pathOk(directory)) return false;
     File root = SD.open(directory, FILE_READ);
@@ -51,6 +51,7 @@ bool list(const String& directory, const String& afterName, bool afterDirectory)
         if (!FilePath::validName(name.c_str())) { ++skipped; item.close(); continue; }
         Entry entry{name, static_cast<uint32_t>(item.size()), item.isDirectory()};
         item.close();
+        if (irOnly && !entry.directory && FilePath::kind(entry.name.c_str()) != FilePath::Kind::IrRemote) continue;
         if (afterName.length() && !lessEntry(marker, entry)) continue;
         // Keep only the next sorted batch; every entry remains reachable via More.
         const auto pos = std::lower_bound(files.begin(), files.end(), entry, lessEntry);

@@ -84,6 +84,11 @@ git diff --check
 
 此前的 `boot:0x3 (DOWNLOAD)` / `waiting for download` 只说明处于下载模式；不能据此认定应用崩溃、硬件 USB 抢占或 G0 一直被按住。没有捕获确定重启根因的 panic 栈，后续如复发应先取日志。
 
+## 红外文件与 SSH 页面
+
+- 从 IR Remote 按 O 或从 SD Storage 打开 Flipper v1 遥控器。两处共用目录分页。退出遥控器回到选中的文件。协议与容量限制见 README。解析器原生测试为 `tests/native/test_flipper_ir.cpp`。
+- SSH 页面输入与绘制在 `src/apps/SshApp.cpp`，连接状态在 `src/core/SshService.cpp`。网络选择和 SSH 登录相互独立，取消密码输入回到进入前的页面。
+
 ## 后续开发和资料
 
 - 已完成 USB SD 的常规交付；仅在出现新证据或回归失败时继续排障。

@@ -6,7 +6,7 @@
 namespace FilePath {
 constexpr size_t MaxPath = 240;
 constexpr size_t MaxName = 120;
-enum class Kind { Audio, Video, Image, Text, Other };
+enum class Kind { Audio, Video, Image, Text, IrRemote, Other };
 inline std::string lower(std::string s) {
     for (char& c : s) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
     return s;
@@ -50,6 +50,7 @@ inline Kind kind(const std::string& path) {
     const auto name = lower(basename(path));
     const auto dot = name.find_last_of('.');
     const auto ext = dot == std::string::npos ? "" : name.substr(dot);
+    if (ext == ".ir") return Kind::IrRemote;
     if (ext == ".mp3" || ext == ".wav") return Kind::Audio;
     if (ext == ".mjpeg" || ext == ".mjpg") return Kind::Video;
     if (ext == ".jpg" || ext == ".jpeg" || ext == ".png" || ext == ".bmp") return Kind::Image;

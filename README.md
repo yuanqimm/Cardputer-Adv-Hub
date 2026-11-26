@@ -26,7 +26,7 @@ platformio device monitor --port COM17 --baud 115200
 | 文件操作 | M 菜单选择新建文件夹/文本、重命名、复制、剪切、粘贴、删除或属性；Ctrl+C/Ctrl+X 复制/剪切，进入目标文件夹后 V 粘贴；删除需 Y 确认 |
 | 文本 | Enter 查看，E 编辑，Fn 方向键移动光标，Ctrl+S 保存；Esc 退出编辑，修改未保存时 Y 放弃/N 继续 |
 | 音频/视频 | 从文件列表 Enter 打开；P/空格暂停或继续，音频 +/- 音量；Backspace 返回文件列表，播放到尾停止 |
-| 红外 | 1–9 发射对应按键，N 切换设备，R 重载配置 |
+| 红外 | O 从 SD 选择 Flipper `.ir` 遥控器，1–9 发射当前页的按键，左右翻页。在 JSON 遥控器界面用 B/N 切换设备、R 重载配置 |
 | 设置（主页最后一项） | W/S 选择，+/- 或 Fn 左右方向键调整；亮度、音量、视频帧率自动保存 |
 | USB SD sharing | Settings 第四项，Enter 打开页面，再 Enter 开启；默认 OFF；电脑安全弹出后自动关闭，Fn+Q 返回主页保留当前状态 |
 
@@ -90,9 +90,9 @@ python tools/convert_video.py input.mp4 output.mjpeg --fps 12
 
 进入 SSH 页面后按 C 会异步扫描附近 Wi-Fi，列表保留最多 64 个不同 SSID，显示 SSID、信号强度和加密标记，并按当前选中项滚动；扫描不会阻塞界面。选择网络后按 Enter 连接。开放网络可以直接使用，历史中已有密码的网络会自动取用；陌生的加密网络会在屏幕上输入密码，按 Enter 开始连接，Backspace 删除，Fn+Q 取消。密码输入符合 WPA-PSK 的 8–63 个字符或 64 位十六进制格式。
 
-Wi-Fi 连接成功后会停在网络信息页，显示 SSID、IP 地址、网关、子网掩码、DNS 和 RSSI。按 **I** 才进入 SSH 登录输入：先输入主机名/IP，Enter 后输入用户名，再输入 SSH 密码，最后按 Enter 开始非阻塞握手。重启后 Wi-Fi 自动恢复也只显示网络信息，不会自动打开上次 SSH 终端。主机端口默认 22；需要修改时仍可使用 `ssh.json` 的 `port` 字段。认证成功后才保存这条完整配置。
+Wi-Fi 连接成功后会停在网络信息页，显示 SSID、IP 地址、网关、子网掩码、DNS 和 RSSI。按 **Enter** 或 **I** 进入 SSH 登录输入：先输入主机名/IP，Enter 后输入用户名，再输入 SSH 密码，最后按 Enter 开始非阻塞握手。重启后 Wi-Fi 自动恢复也只显示网络信息，不会自动打开上次 SSH 终端。主机端口默认 22；需要修改时仍可使用 `ssh.json` 的 `port` 字段。认证成功后才保存这条完整配置。
 
-连接分阶段执行：Wi-Fi、握手、主机指纹、认证、PTY、shell。网络等待有超时，可用 Fn+Q 取消。首次连接显示服务器 SHA-256 公钥指纹（64 个十六进制字符），请与服务器端实际公钥核对后按 T；信任记录保存至 NVS。SSH 认证成功后，Wi-Fi SSID/密码、主机、端口、用户名、SSH 密码和指纹会保存为最多 6 条历史配置。按 H 打开历史列表，选择后按 Enter 可一键重连；已保存的主机指纹不匹配时停止认证，不发送密码。
+连接分阶段执行：Wi-Fi、握手、主机指纹、认证、PTY、shell。扫描和连接中按 Backspace 取消当前操作，Fn+Q 返回桌面。Wi-Fi 密码输入时按 Esc 返回原页面，从扫描列表进入时保留光标。首次连接显示服务器 SHA-256 公钥指纹（64 个十六进制字符），请与服务器端实际公钥核对后按 T；信任记录保存至 NVS。SSH 认证成功后，Wi-Fi SSID/密码、主机、端口、用户名、SSH 密码和指纹会保存为最多 6 条历史配置。按 H 打开历史列表，选择后按 Enter 连接已保存的 Wi-Fi，在网络信息页再次按 Enter 确认 SSH 登录信息；已保存的主机指纹不匹配时停止认证，不发送密码。
 
 也可在 `ssh.json` 中配置 `host_key_sha256`，值为事先核验的 64 个十六进制字符指纹；该显式指纹优先于已保存的记录。服务器更换主机密钥后需核验并更新该字段。配置文件应由用户自行保管。
 
@@ -111,6 +111,11 @@ BLE 同时连接一个主机；键盘页可独立选择 USB、BLE 或双发模�
 Fn+D 诊断页：Last 是最近的断开码或建链失败码，Auth 是加密失败码，Sub 是 Report=1/Boot=2 订阅位，C/D 是连接/断开计数，F 是建链失败次数，Reset 是 ESP32 重启原因。`0x208` 是链路超时。打开串口后发送 `?` 可读取状态、地址、广播/连接数与可用内存，不记录键盘输入内容。排障历史见 `docs/BLE-N1-validation.md`。
 
 ## 红外遥控
+
+将 Flipper 遥控器文件复制到 SD 卡任意目录。在 **IR Remote** 中按 **O** 打开仅列出目录和 `.ir` 的选择器，也可以在 **SD Storage** 直接按 Enter 打开。进入遥控器后，每页最多九键，数字 **1–9** 直接发射，**W/S** 选择，**Enter** 发射，**Fn+左右方向键** 翻页。按 **Backspace** 回到刚才的目录和选中位置。
+
+支持 `IR signals file` v1，解析码支持 NEC、Samsung32、SIRC、SIRC15、SIRC20。RAW 按文件中的载波频率和占空比发射，范围为 30–60 kHz，每键最多 1024 段、总时长最多 0.5 秒。单文件最多 256 KiB、128 键。不支持的协议或损坏的按键会在尝试发射时提示，其他按键仍可用。[Flipper 红外文件格式](https://github.com/flipperdevices/flipperzero-firmware/blob/dev/documentation/file_formats/InfraredFileFormats.md)
+
 
 内置 GPIO44 红外发射，支持 NEC、Samsung、Sony、RC5、LG、JVC、Panasonic、Denon、Sharp 和 RAW 时序码。必须使用与目标设备匹配的协议、地址和命令；示例中的 Demo NEC 并非通用遥控码。Cardputer-Adv 没有内置红外接收器，学习原遥控器需要外接 38 kHz 接收模块；本项目当前提供发射和配置回放，不把开发板本身当作学习器。
 

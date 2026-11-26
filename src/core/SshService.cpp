@@ -30,7 +30,9 @@ WifiEntry networks[MaxWifi];
 uint8_t networkCount = 0, networkSelected = 0;
 Profile saved[MaxSaved];
 uint8_t savedCountValue = 0, savedSelectedIndex = 0;
-Profile active;
+Profile active, passwordProfile;
+Browser passwordOrigin = Browser::None;
+String loginHost, loginUser;
 String message = "C: scan Wi-Fi   H: saved";
 String expected;
 WifiPasswordInput wifiPasswordInput;
@@ -40,7 +42,7 @@ String sshEditValue;
 struct WifiMemory { String ssid, password; };
 WifiMemory wifiMemory[MaxSaved];
 uint8_t wifiMemoryCount = 0;
-bool sshConfigured = false, activeSecured = false;
+bool activeSecured = false;
 bool lastWifiConnected = false;
 bool bleSuspendedForSsh = false;
 char fingerprintText[65] = {}, pinKey[15] = {};
@@ -64,6 +66,8 @@ void resumeBle() {
 void fail(const char* text) { release(); resumeBle(); move(State::Error, text); }
 bool canStart() { return state == State::Idle || state == State::Error || state == State::WifiReady; }
 void openSshEditor() {
+    loginHost = active.host;
+    loginUser = active.user;
     sshField = SshField::Host;
     sshEditValue = active.host;
     move(State::SshEdit, "Enter SSH host or IP");
@@ -176,11 +180,10 @@ bool loadSshConfig(Profile& profile) {
 }
 bool makeProfileForNetwork(const String& ssid, bool secured, Profile& profile, bool& needsPassword) {
     needsPassword = secured;
-    sshConfigured = loadSshConfig(profile);
-    if (!sshConfigured) {
+    if (!loadSshConfig(profile)) {
         profile = Profile();
         for (uint8_t i=0;i<savedCountValue;++i) {
-            if (saved[i].ssid == ssid) { profile = saved[i]; sshConfigured = true; break; }
+            if (saved[i].ssid == ssid) { profile = saved[i]; break; }
         }
     }
     profile.ssid = ssid;
@@ -259,7 +262,7 @@ namespace SshService {
 void begin() {
     release();
     state = State::Idle; browser = Browser::None; active = Profile(); expected = "";
-    sshConfigured = false; activeSecured = false;
+    activeSecured = false;
     libssh_begin(); loadSaved(); loadWifiMemory(); WiFi.persistent(false); WiFi.setAutoReconnect(true); lastWifiConnected = WiFi.status() == WL_CONNECTED;
 }
 void scanWifi() {
@@ -290,14 +293,20 @@ bool selectCurrent() {
         if (!makeProfileForNetwork(networks[networkSelected].ssid, networks[networkSelected].secured, profile, needsPassword)) {
             mark("Need /config/ssh.json"); return false;
         }
+        if (needsPassword) {
+            passwordProfile = profile;
+            passwordOrigin = browser; browser = Browser::None;
+            wifiPasswordInput.clear();
+            move(State::Password, "Enter Wi-Fi password");
+            return true;
+        }
         active = profile; expected = active.fingerprint;
         activeSecured = networks[networkSelected].secured;
-        if (needsPassword) { wifiPasswordInput.clear(); browser = Browser::None; move(State::Password, "Enter Wi-Fi password"); return true; }
         beginWifiConnection("Connecting Wi-Fi..."); return true;
     }
     if (browser == Browser::Saved && savedCountValue) {
         active = saved[savedSelectedIndex]; expected = active.fingerprint;
-        sshConfigured = true; activeSecured = active.wifiPassword.length() > 0;
+        activeSecured = active.wifiPassword.length() > 0;
         beginWifiConnection("Connecting saved Wi-Fi..."); return true;
     }
     return false;
@@ -310,13 +319,15 @@ void connect() {
     if (!loadSshConfig(profile) || !loadJson("/config/wifi.json", wifi)) { mark("Need /config/wifi.json + ssh.json"); return; }
     profile.ssid = wifi["ssid"] | ""; profile.wifiPassword = wifi["password"] | "";
     if (!profile.ssid.length()) { mark("Missing Wi-Fi SSID"); return; }
-    active = profile; expected = active.fingerprint; sshConfigured = true; activeSecured = active.wifiPassword.length() > 0;
+    active = profile; expected = active.fingerprint; activeSecured = active.wifiPassword.length() > 0;
     beginWifiConnection("Connecting SD Wi-Fi...");
 }
 void disconnect() {
     if (state == State::Scanning) esp_wifi_scan_stop();
+    if (state == State::Wifi && WiFi.status() != WL_CONNECTED) WiFi.disconnect(false, false);
+    sshEditValue = ""; loginHost = ""; loginUser = ""; passwordProfile = Profile();
     WiFi.scanDelete(); release(); resumeBle(); wifiPasswordInput.clear(); browser = Browser::None;
-    if (WiFi.status() == WL_CONNECTED) { state = State::WifiReady; mark("Wi-Fi connected; D SSH config"); }
+    if (WiFi.status() == WL_CONNECTED) { state = State::WifiReady; mark("Wi-Fi connected; Enter SSH login"); }
     else { state = State::Idle; mark("Wi-Fi disconnected; C scan"); }
 }
 void cancel() { disconnect(); }
@@ -332,7 +343,7 @@ void trustServer() {
     move(State::Authenticate,"Authenticating...");
 }
 bool enteringPassword() { return state == State::Password; }
-const char* passwordSsid() { return active.ssid.c_str(); }
+const char* passwordSsid() { return passwordProfile.ssid.c_str(); }
 const char* passwordDisplay() {
     static char masked[34];
     const size_t length = min<size_t>(wifiPasswordInput.size(), sizeof(masked) - 1);
@@ -340,25 +351,36 @@ const char* passwordDisplay() {
     masked[length] = 0; return masked;
 }
 void changeWifiPassword() {
-    if (!canStart()) return;
-    if (browser == Browser::Wifi || browser == Browser::Saved) {
-        // Selection may start connecting with stored credentials. Stop that attempt
-        // before entering the editor; the next loop has not run yet.
-        if (!selectCurrent()) return;
-        WiFi.disconnect(false, false);
+    if (!canStart() || browser != Browser::None) return;
+    passwordProfile = active;
+    if (WiFi.status() == WL_CONNECTED && WiFi.SSID() != active.ssid) {
+        passwordProfile = Profile();
+        passwordProfile.ssid = WiFi.SSID();
+        passwordProfile.wifiPassword = WiFi.psk();
+        if (passwordProfile.wifiPassword.isEmpty()) { mark("Open Wi-Fi has no password"); return; }
+    } else if (active.ssid.isEmpty() || !activeSecured) {
+        mark("No secured network selected"); return;
     }
-    if (!active.ssid.length() || !activeSecured) return;
-    release(); browser = Browser::None; wifiPasswordInput.clear();
+    passwordOrigin = browser;
+    wifiPasswordInput.clear();
     move(State::Password, "Enter new Wi-Fi password");
 }
 void editPassword(const InputEvent& event) {
     if (!enteringPassword() || event.type != InputType::Key) return;
     if (event.repeat) return;
-    if (event.key == 27) { wifiPasswordInput.clear(); browser = Browser::Wifi; state = State::Idle; mark("Select Wi-Fi and press Enter"); return; }
+    if (event.key == 27 || event.code == 0x29) {
+        wifiPasswordInput.clear(); passwordProfile = Profile();
+        browser = passwordOrigin;
+        state = WiFi.status() == WL_CONNECTED ? State::WifiReady : State::Idle;
+        mark(browser == Browser::Wifi ? "Select Wi-Fi and press Enter" : "Password edit cancelled");
+        return;
+    }
     if (event.fn || event.ctrl || event.alt) return;
     if (event.key == '\n') {
         if (event.repeat) return;
         if (!wifiPasswordInput.valid()) { mark("Use 8-63 chars or 64 hex digits"); return; }
+        active = passwordProfile; passwordProfile = Profile();
+        activeSecured = true; expected = active.fingerprint;
         active.wifiPassword = wifiPasswordInput.text(); beginWifiConnection("Connecting Wi-Fi..."); return;
     }
     if (event.key == '\b') { wifiPasswordInput.backspace(); changed = true; return; }
@@ -368,6 +390,11 @@ bool editingSsh() { return state == State::SshEdit; }
 void beginSshSetup() {
     if (!canStart()) return;
     if (WiFi.status() != WL_CONNECTED) { mark("Connect Wi-Fi first"); return; }
+    if (active.ssid != WiFi.SSID()) {
+        active = Profile();
+        active.ssid = WiFi.SSID(); active.wifiPassword = WiFi.psk();
+        activeSecured = !active.wifiPassword.isEmpty();
+    }
     if (!active.host.length()) {
         Profile configured;
         if (loadSshConfig(configured)) {
@@ -395,7 +422,8 @@ const char* sshEditDisplay() {
 }
 void editSsh(const InputEvent& event) {
     if (!editingSsh() || event.type != InputType::Key || event.repeat) return;
-    if (event.key == 27) {
+    if (event.key == 27 || event.code == 0x29) {
+        sshEditValue = ""; loginHost = ""; loginUser = "";
         state = WiFi.status() == WL_CONNECTED ? State::WifiReady : State::Idle;
         mark(state == State::WifiReady ? "Wi-Fi connected; I SSH login" : "C: scan Wi-Fi   H: saved");
         return;
@@ -409,12 +437,17 @@ void editSsh(const InputEvent& event) {
     }
     if (!sshEditValue.length()) { mark("This field cannot be empty"); return; }
     if (sshField == SshField::Host) {
-        active.host = sshEditValue; sshField = SshField::User; sshEditValue = active.user; mark("Enter SSH username"); return;
+        loginHost = sshEditValue; sshField = SshField::User; sshEditValue = active.user; mark("Enter SSH username"); return;
     }
     if (sshField == SshField::User) {
-        active.user = sshEditValue; sshField = SshField::Password; sshEditValue = active.sshPassword; mark("Enter SSH password"); return;
+        loginUser = sshEditValue;
+        sshField = SshField::Password;
+        sshEditValue = loginHost == active.host && loginUser == active.user ? active.sshPassword : String(); mark("Enter SSH password"); return;
     }
-    active.sshPassword = sshEditValue; active.port = 22; active.fingerprint = ""; expected = ""; sshConfigured = true;
+    if (active.host != loginHost) { active.port = 22; active.fingerprint = ""; }
+    active.host = loginHost; active.user = loginUser; active.sshPassword = sshEditValue;
+    expected = active.fingerprint;
+    sshEditValue = ""; loginHost = ""; loginUser = "";
     beginSsh();
 }
 void loop() {
@@ -439,6 +472,9 @@ void loop() {
             ++networkCount;
         }
         WiFi.scanDelete(); state=State::Idle; networkSelected=0; mark(networkCount ? "Select Wi-Fi and press Enter" : "No Wi-Fi found; C retry"); return;
+    }
+    if ((state == State::SshEdit || state == State::Trust) && !wifiNow) {
+        sshEditValue = ""; fail("Wi-Fi disconnected; C scan"); return;
     }
     if (state == State::Idle || state == State::Error || state == State::Password || state == State::SshEdit || state == State::Trust) return;
     if (state == State::WifiReady) { if (WiFi.status()!=WL_CONNECTED) fail("Wi-Fi disconnected; C scan"); return; }
@@ -492,7 +528,21 @@ const char* wifiDns() { static String value; value = WiFi.dnsIP().toString(); re
 int32_t wifiSignal() { return WiFi.status() == WL_CONNECTED ? WiFi.RSSI() : 0; }
 const char* status() { return message.c_str(); }
 const char* terminalRow(uint8_t row) { return terminalBuffer.row(row); }
-uint8_t view() { return static_cast<uint8_t>(browser); }
+Scene scene() {
+    switch (state) {
+    case State::Ready: return Scene::Terminal;
+    case State::Trust: return Scene::Trust;
+    case State::Scanning: return Scene::Scanning;
+    case State::Password: return Scene::WifiPassword;
+    case State::SshEdit: return Scene::Login;
+    case State::Wifi: case State::Connect: case State::Verify: case State::Authenticate:
+    case State::Open: case State::Pty: case State::Shell: return Scene::Connecting;
+    default:
+        if (browser == Browser::Wifi) return Scene::Networks;
+        if (browser == Browser::Saved) return Scene::Saved;
+        return wifiReady() ? Scene::WifiInfo : Scene::Home;
+    }
+}
 uint8_t wifiCount() { return networkCount; }
 uint8_t wifiSelected() { return networkSelected; }
 const char* wifiName(uint8_t index) { return index<networkCount ? networks[index].ssid.c_str() : ""; }

@@ -96,6 +96,15 @@ int main() {
         marker=entries().back().name; directory=entries().back().directory;
     } while (more());
     assert(names.size() == 146);
+    for (int i = 0; i < 70; ++i) put("/many/z" + std::to_string(i) + ".IR", "remote");
+    assert(list("/many", "", false, true) && more() && entries().size() == 64);
+    assert(entries().front().directory);
+    names.clear();
+    for (const auto& entry : entries()) assert(names.insert(entry.name.c_str()).second);
+    marker = entries().back().name;
+    assert(list("/many", marker, false, true) && !more() && entries().size() == 7);
+    for (const auto& entry : entries()) assert(names.insert(entry.name.c_str()).second);
+    for (const auto& name : names) assert(name == "z-folder" || name.substr(name.size()-3) == ".IR");
     access = false;
     assert(!list("/") && !mkdir("/", "blocked") && !createText("/", "blocked.txt"));
     assert(!FileManager::remove("/data.bin") && !copy("/data.bin","/blocked.bin"));
