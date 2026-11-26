@@ -5,6 +5,6 @@ void begin();
 void end();
 void update();
 void draw();
-// Returns true only when navigation requests the launcher home page.
-bool onInput(const InputEvent& event);
+enum class Exit { None, Menu, Home };
+Exit onInput(const InputEvent& event);
 }

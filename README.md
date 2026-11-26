@@ -1,6 +1,6 @@
 # Cardputer Adv Hub
 
-M5Stack Cardputer-Adv 的 SSH 终端、USB/BLE 双模键盘、红外遥控和 SD 文件管理中心。开发环境为 VS Code + PlatformIO + Arduino，保留后续 ESP-IDF + Arduino Component 的迁移路线。当前是逐步完善的固件，不把编译通过视作所有硬件功能已经实测。界面采用用户选定的 A 方案：石墨黑背景、银白文字、实心橙色选中卡片及线图标；保留 240×135 帧缓冲防闪烁。布局与验证说明见 [A方案实现](docs/ui-theme-a.md)。
+M5Stack Cardputer-Adv 的 SSH 终端、USB/BLE 双模键盘、红外遥控和 SD 文件管理中心。开发环境为 VS Code + PlatformIO + Arduino，保留后续 ESP-IDF + Arduino Component 的迁移路线。当前是逐步完善的固件，不把编译通过视作所有硬件功能已经实测。界面采用 Flipper 风格的琥珀色背景、墨色文字和反白选中行。开机进入伊埃斯桌面，按 Enter 打开应用菜单。
 
 ## 编译和烧录
 
@@ -17,11 +17,11 @@ platformio device monitor --port COM17 --baud 115200
 
 | 页面 | 操作 |
 |---|---|
-| 启动器 | W/S、K/J 或 Fn 方向键选择；主页双列卡片支持 Fn+方向键上下左右移动，Enter 进入 |
+| 启动器 | 桌面 Enter 或右方向打开菜单；上下选择，Enter 或右方向进入；菜单左方向、Backspace 或 Esc 回桌面。Settings 固定最后 |
 | 全部页面 | **Fn+Q 返回首页**；文本未保存时先确认；离开 SSH 会断开 SSH 会话但保留 Wi-Fi，离开媒体会停止播放；顶部三格图标表示 Wi-Fi 已连接，叉号表示未连接 |
 | Keyboard | Fn+M 切换 USB / Bluetooth / 双发，Fn+D 查看诊断，Fn+R 清除全部 BLE 配对 |
-| SSH | C 扫描附近 Wi-Fi，W/S 或 Fn 方向键选择，Enter 连接；陌生加密网络会进入密码输入框；Wi-Fi 成功后停留在网络信息页，显示 SSID、IP、网关、子网掩码、DNS 和信号强度；按 I 才进入 SSH 主机/IP、用户名、密码输入；H 打开已保存配置；D 使用 SD 配置；E 重新输入当前 Wi-Fi 密码；首次遇到主机时校验指纹后按 T 信任并保存 |
-| SD Storage | W/S、K/J 或 Fn 方向键选择，Enter 打开，Backspace/Esc 返回上级，M 操作菜单，R 刷新；根目录 Backspace 返回首页 |
+| SSH | C 扫描附近 Wi-Fi，W/S 或 Fn 方向键选择，Enter 连接；陌生加密网络会进入密码输入框；Wi-Fi 成功后停留在网络信息页，显示 SSID、IP、网关、子网掩码、DNS 和信号强度；按 Enter 或 I 进入 SSH 主机/IP、用户名、密码输入；H 打开已保存配置；D 使用 SD 配置；E 重新输入当前 Wi-Fi 密码；首次遇到主机时校验指纹后按 T 信任并保存 |
+| SD Storage | W/S、K/J 或 Fn 方向键选择，Enter 打开，Backspace/Esc 返回上级，M 操作菜单，R 刷新；根目录 Backspace 返回应用菜单 |
 | Recorder | 主页进入录音页；Enter 开始/继续，P 或空格暂停，V 试听，S 保存 WAV；显示录音时间和实时频谱，文件保存到 `/recordings/recNNN.wav` |
 | 文件操作 | M 菜单选择新建文件夹/文本、重命名、复制、剪切、粘贴、删除或属性；Ctrl+C/Ctrl+X 复制/剪切，进入目标文件夹后 V 粘贴；删除需 Y 确认 |
 | 文本 | Enter 查看，E 编辑，Fn 方向键移动光标，Ctrl+S 保存；Esc 退出编辑，修改未保存时 Y 放弃/N 继续 |

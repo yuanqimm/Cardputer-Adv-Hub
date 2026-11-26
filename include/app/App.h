@@ -18,7 +18,7 @@ public:
     virtual ~App() = default;
     virtual const char* title() const = 0;
     virtual void begin() {}
-    virtual void update() = 0;
+    virtual bool update() = 0;  // True when a local animation advances.
     virtual void draw() = 0;
     virtual void onInput(const InputEvent&) {}
     virtual void end() {}

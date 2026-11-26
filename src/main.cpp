@@ -48,7 +48,7 @@ void loop() {
     MediaPlayer::loop();
     VideoPlayer::loop();
     const InputEvent event = input.poll();
-    currentApp->update();
+    const bool appDirty = currentApp->update();
     const bool sshDirty = SshService::dirty();
     const bool videoDirty = VideoPlayer::dirty();
     const bool bleDirty = BleKeyboardService::dirty();
@@ -59,7 +59,7 @@ void loop() {
     if (event.type != InputType::None) {
         currentApp->onInput(event);
         currentApp->draw();
-    } else if (sshDirty || videoDirty || bleDirty || mediaDirty || storageDirty || fileDirty || recorderDirty) {
+    } else if (appDirty || sshDirty || videoDirty || bleDirty || mediaDirty || storageDirty || fileDirty || recorderDirty) {
         currentApp->draw();
     }
     KeyboardManager::update();

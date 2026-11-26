@@ -204,22 +204,22 @@ void update() {
     }
     if (view == View::Copy && !FileManager::busy()) { const String result = FileManager::status(); reload(); notice = result; }
 }
-bool onInput(const InputEvent& e) {
-    if (e.type != InputType::Key) return false;
+Exit onInput(const InputEvent& e) {
+    if (e.type != InputType::Key) return Exit::None;
     const char key = static_cast<char>(tolower(static_cast<unsigned char>(e.key)));
     if (e.fn && key == 'q' && !e.repeat) {
-        if (modified) { discardHome = true; view = View::Discard; return false; }
-        return true;
+        if (modified) { discardHome = true; view = View::Discard; return Exit::None; }
+        return Exit::Home;
     }
-    if (!accessible()) return false;
-    if (view == View::Edit) { edit(e,key); return false; }
+    if (!accessible()) return (!e.repeat && (escape(e) || e.key == '\b')) ? Exit::Menu : Exit::None;
+    if (view == View::Edit) { edit(e,key); return Exit::None; }
     if (view == View::Discard) {
-        if (!e.repeat && key == 'y') { modified = false; if (discardHome) return true; backToBrowser(); }
+        if (!e.repeat && key == 'y') { modified = false; if (discardHome) return Exit::Home; backToBrowser(); }
         else if (!e.repeat && (key == 'n' || escape(e))) view = View::Edit;
-        return false;
+        return Exit::None;
     }
     if (view == View::Name) {
-        if (escape(e) && !e.repeat) { view = View::Browser; return false; }
+        if (escape(e) && !e.repeat) { view = View::Browser; return Exit::None; }
         if (e.key == '\b') { if (input.length()) input.remove(TextCursor::previous(input.c_str(),input.length())); }
         else if (e.key == '\n' && !e.repeat) {
             bool done = false;
@@ -230,35 +230,35 @@ bool onInput(const InputEvent& e) {
             if (done) reload(true);
             notice = result;
         } else if (!e.ctrl && !e.fn && e.key >=32 && e.key <=126 && input.length() < FilePath::MaxName) input += e.key;
-        return false;
+        return Exit::None;
     }
     if (view == View::Delete) {
         if (!e.repeat && key == 'y') { FileManager::remove(selectedPath); const String result = FileManager::status(); reload(); notice = result; }
         else if (!e.repeat && (key == 'n' || escape(e) || e.key == '\b')) view = View::Browser;
-        return false;
+        return Exit::None;
     }
-    if (view == View::Copy) { if (!e.repeat && (escape(e) || e.key == '\b')) FileManager::cancel(); return false; }
+    if (view == View::Copy) { if (!e.repeat && (escape(e) || e.key == '\b')) FileManager::cancel(); return Exit::None; }
     if (view == View::Audio || view == View::Video) {
         if (!e.repeat && (escape(e) || e.key == '\b')) backToBrowser();
         else if (!e.repeat && (key == 'p' || e.key == ' ')) { if (view == View::Audio) MediaPlayer::toggle(); else VideoPlayer::toggle(); }
         else if (view == View::Audio && (e.key == '+' || e.key == '=')) MediaPlayer::setVolume(std::min(100,MediaPlayer::volume()+5));
         else if (view == View::Audio && e.key == '-') MediaPlayer::setVolume(std::max(0,MediaPlayer::volume()-5));
-        return false;
+        return Exit::None;
     }
     if (view == View::Text) {
         if (!e.repeat && key == 'e') { view = View::Edit; cursor = 0; notice = ""; }
         else if (up(e,key) && textScroll) --textScroll;
         else if (down(e,key) && textScroll < visualLineAt(text.length())) ++textScroll;
         else if (!e.repeat && (escape(e) || e.key == '\b')) backToBrowser();
-        return false;
+        return Exit::None;
     }
-    if (view == View::Info) { if (!e.repeat && (escape(e) || e.key == '\b' || e.key == '\n')) view = View::Browser; return false; }
+    if (view == View::Info) { if (!e.repeat && (escape(e) || e.key == '\b' || e.key == '\n')) view = View::Browser; return Exit::None; }
     if (view == View::Menu) {
         if (up(e,key)) menuItem = (menuItem+ActionCount-1)%ActionCount;
         else if (down(e,key)) menuItem = (menuItem+1)%ActionCount;
         else if (!e.repeat && e.key == '\n') { notice = ""; performAction(); }
         else if (!e.repeat && (escape(e) || e.key == '\b')) view = View::Browser;
-        return false;
+        return Exit::None;
     }
     const size_t count = FileManager::entries().size()+(FileManager::more()?1:0);
     if (up(e,key) && count) selected = (selected+count-1)%count;
@@ -270,14 +270,14 @@ bool onInput(const InputEvent& e) {
         menuItem = 0; notice = ""; view = View::Menu;
     }
     else if (!e.repeat && (e.key == '\b' || escape(e))) {
-        if (directory == "/") return true;
+        if (directory == "/") return Exit::Menu;
         directory = FilePath::parent(directory.c_str()).c_str(); notice = ""; reload(true);
     } else if (!e.repeat && key == 'r') { notice = ""; reload(true); }
     else if (!e.repeat && key == 'v') paste();
     else if (!e.repeat && e.ctrl && (key == 'c' || key == 'x')) toClipboard(key == 'x');
     else if (!e.repeat && e.code == 0x4f) nextBatch();
     else if (!e.repeat && e.code == 0x50) previousBatch();
-    return false;
+    return Exit::None;
 }
 void draw() {
     Ui::header("SD Storage",Ui::Icon::Storage);

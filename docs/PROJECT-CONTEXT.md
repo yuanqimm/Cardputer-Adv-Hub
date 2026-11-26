@@ -24,7 +24,7 @@
 
 | 功能 | 入口 | 状态 |
 |---|---|---|
-| 页面、快捷键 | src/apps/LauncherApp.cpp、src/apps/Recorder.cpp | 主页六项双列卡片支持四方向，Settings 固定最后；Recorder 为 screen 7，USB SD 位于 Settings 页面第四项，独立页面 screen 6 |
+| 页面、快捷键 | src/apps/LauncherApp.cpp、src/apps/Recorder.cpp | 伊埃斯桌面 → Enter → 六项纵向应用菜单，Settings 固定最后；Recorder 为 screen 7，USB SD 位于 Settings 页面第四项，独立页面 screen 6 |
 | 键盘 | KeyboardManager / UsbKeyboardService / BleKeyboardService | 用户曾确认 USB、Win11 BLE 和小米 14 N2 成功；完整键位回归清单保留 |
 | Wi-Fi / SSH | src/core/SshService.cpp | 扫描最多保留 64 个不同 SSID 并滚动显示、密码输入、NVS 记忆、Wi-Fi 信息页、手动 SSH 登录、主机指纹和交互终端已实现；完整真实服务器验收见验证文档 |
 | 红外 | src/core/IrRemote.cpp | GPIO44 发射，多设备 JSON；支持 NEC/Samsung/Sony/RC5/LG/JVC/Panasonic/Denon/Sharp 与 RAW 时序；真实协议/地址/命令需设备验收；学习需外接接收器 |
@@ -32,7 +32,7 @@
 | 音视频 | src/media | 从任意文件夹打开 MP3/WAV、JPEG/PNG/BMP/原始 MJPEG；不直接支持 MP4/H.264，播放器完整实测尚待记录 |
 | USB SD | src/core/UsbStorageService.cpp | 2026-09-26 用户确认手动共享功能完成 |
 | Recorder | src/apps/Recorder.cpp | 16 kHz WAV 流式录音、频谱、暂停/试听/保存；待开发板验收 |
-| 显示 | src/core/Ui.cpp | 已采用用户选定的A方案：石墨黑/银白/实心橙色卡片、线图标、限宽标签和滚动条；保留240×135、8位帧缓冲和内容哈希防闪烁，细节见ui-theme-a.md |
+| 显示 | src/core/Ui.cpp | Flipper 风格琥珀底、墨色反白选中行；桌面按需播放伊埃斯待机帧，保留 240×135 帧缓冲。ui-theme-a.md 记录旧版设计 |
 
 ## USB SD 已接受的行为
 
@@ -57,13 +57,13 @@
 - BLE 设备名 `Cardputer Hub N2`，NVS 固定静态随机地址、配对参数不随意改动或清空。Fn+R 是用户主动清配对操作。
 - 仅 Keyboard 页面向 USB/BLE 主机发送输入；进入等待松键、退出释放，Opt 对应 Win/Command。
 - 离开 SSH 断开 SSH 会话但保留 Wi-Fi；主页状态栏继续显示 Wi-Fi 状态。
-- Wi-Fi 连接成功后停在信息页，显示 SSID、IP、网关、子网掩码、DNS 和 RSSI；必须按 I 才开始 SSH 登录。启动时清理 SSH 状态，Wi-Fi 自动重连不会恢复上次终端。
+- Wi-Fi 连接成功后停在信息页，显示 SSID、IP、网关、子网掩码、DNS 和 RSSI；手动按 Enter 或 I 才开始 SSH 登录。启动时清理 SSH 状态，Wi-Fi 自动重连不会恢复上次终端。
 - SSH 内存有限：主循环栈 51200 字节，握手前暂时释放 BLE，结束后恢复。不要仅降低内存阈值掩盖分配失败。
 - 保持帧缓冲防闪烁策略，不因普通按键无条件刷新屏幕。
 
 ## 构建和验证
 
-最新交付为用户选定的 A 方案 UI，见 ui-theme-a.md。PlatformIO 构建通过（RAM 90628、Flash 1619917 字节），两套原生测试及 21 个本地绘图快照检查通过，COM12 烧录及哈希校验成功。上传后仍枚举下载端口，已提示用户不按 G0 正常重新插拔；尚未确认新版正常启动与实机显示。以下较早交付记录保留历史语境。
+此前交付过用户选定的 A 方案 UI，见 ui-theme-a.md。PlatformIO 构建通过（RAM 90628、Flash 1619917 字节），两套原生测试及 21 个本地绘图快照检查通过，COM12 烧录及哈希校验成功。上传后仍枚举下载端口，已提示用户不按 G0 正常重新插拔；尚未确认新版正常启动与实机显示。以下较早交付记录保留历史语境。
 
 ```powershell
 platformio run

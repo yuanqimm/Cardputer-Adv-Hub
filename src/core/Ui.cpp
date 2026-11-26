@@ -15,19 +15,20 @@ uint16_t rgb565(uint8_t red, uint8_t green, uint8_t blue) {
     return static_cast<uint16_t>(((red & 0xF8u) << 8) | ((green & 0xFCu) << 3) | (blue >> 3));
 }
 
-uint16_t background() { static const uint16_t value = rgb565(24, 27, 25); return value; }
-uint16_t surface() { static const uint16_t value = rgb565(38, 43, 40); return value; }
-uint16_t surfaceAlt() { static const uint16_t value = rgb565(69, 77, 72); return value; }
-uint16_t selected() { return accent(); }
+// Warm LCD paper and dark ink. Selection reverses the two colors.
+uint16_t background() { return rgb565(255, 178, 64); }
+uint16_t surface() { return background(); }
+uint16_t surfaceAlt() { return rgb565(155, 91, 31); }
+uint16_t text() { return rgb565(31, 24, 18); }
+uint16_t muted() { return rgb565(77, 48, 24); }
+uint16_t selected() { return text(); }
 uint16_t onSelected() { return background(); }
-uint16_t accent() { static const uint16_t value = rgb565(245, 124, 0); return value; }
-uint16_t accentSoft() { static const uint16_t value = rgb565(175, 91, 16); return value; }
-uint16_t text() { static const uint16_t value = rgb565(237, 241, 242); return value; }
-uint16_t muted() { static const uint16_t value = rgb565(168, 176, 182); return value; }
+uint16_t accent() { return text(); }
+uint16_t accentSoft() { return muted(); }
 uint16_t info() { return text(); }
-uint16_t success() { static const uint16_t value = rgb565(128, 185, 148); return value; }
-uint16_t warning() { static const uint16_t value = rgb565(255, 180, 91); return value; }
-uint16_t danger() { static const uint16_t value = rgb565(237, 106, 98); return value; }
+uint16_t success() { return text(); }
+uint16_t warning() { return text(); }
+uint16_t danger() { return text(); }
 
 void begin() {
     // Allocate before BLE starts, while a contiguous buffer is still available.
@@ -101,7 +102,8 @@ void line(int y, const char* text, uint16_t color) {
 }
 
 void panel(int x, int y, int width, int height, uint16_t color) {
-    frame.fillRoundRect(x, y, width, height, 4, color == 0 ? surface() : color);
+    frame.fillRect(x, y, width, height, color == 0 ? surface() : color);
+    frame.drawRect(x, y, width, height, muted());
 }
 
 void divider(int y, uint16_t color) { frame.fillRect(6, y, 228, 1, color == 0 ? surfaceAlt() : color); }

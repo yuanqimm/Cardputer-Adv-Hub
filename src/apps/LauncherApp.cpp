@@ -1,4 +1,5 @@
 #include "app/App.h"
+#include "EousIdle.h"
 #include "app/SdStorage.h"
 #include "app/Recorder.h"
 #include "core/Ui.h"
@@ -19,23 +20,33 @@
 class LauncherApp final : public App {
 public:
     const char* title() const override { return "Cardputer Adv Hub"; }
-    void update() override {
+    bool update() override {
         if (!UsbStorageService::hostActive()) confirmUsbStop_=false;
         if (screen_==4) SdStorage::update();
         if (screen_==7) Recorder::update();
+        if (screen_ != Desktop) return false;
+        const uint32_t phase = millis() % 3000;
+        const uint8_t next = phase < 1500 ? 0 : phase < 1900 ? 1 : phase >= 2350 && phase < 2450 ? 2 : 0;
+        if (next == idleFrame_) return false;
+        idleFrame_ = next;
+        return true;
     }
     void onInput(const InputEvent& e) override {
         if(e.type!=InputType::Key) return;
         // The file editor owns printable keys and confirms unsaved text on exit.
-        if(screen_==4) { if(SdStorage::onInput(e)) home(); return; }
+        if(screen_==4) {
+            const auto exit = SdStorage::onInput(e);
+            if (exit != SdStorage::Exit::None) leaveApp(exit == SdStorage::Exit::Home ? Desktop : Menu);
+            return;
+        }
         const char key=static_cast<char>(tolower(static_cast<unsigned char>(e.key)));
         if(screen_==7) {
             const bool leave = (e.fn && key=='q') || key=='\b' || key==27;
             Recorder::onInput(e);
-            if (leave) home();
+            if (leave && !e.repeat) leaveApp(e.fn && key == 'q' ? Desktop : Menu);
             return;
         }
-        if(e.fn && key=='q') { if(!e.repeat) home(); return; }
+        if(e.fn && key=='q') { if(!e.repeat) leaveApp(Desktop); return; }
         if(screen_==2) {
             if(e.fn && !e.repeat) {
                 if(key=='m') KeyboardManager::cycleMode();
@@ -45,19 +56,41 @@ public:
             return;
         }
         if(screen_==1 && SshService::connected()) { if(!e.fn || e.code) SshService::sendInput(e); return; }
-        if(screen_==1 && SshService::awaitingTrust()) { if(key=='t' && !e.repeat) SshService::trustServer(); return; }
-        if(screen_==1 && SshService::enteringPassword()) { SshService::editPassword(e); return; }
-        if(screen_==1 && SshService::editingSsh()) { SshService::editSsh(e); return; }
-        if(screen_==0) {
-            if(up(e,key)) selected_ = selected_ >= 2 ? selected_ - 2 : selected_ + 4;
-            else if(down(e,key)) selected_ = selected_ < 4 ? selected_ + 2 : selected_ - 4;
-            else if(left(e,key) && selected_ % 2) --selected_;
-            else if(right(e,key) && !(selected_ % 2) && selected_ + 1 < 6) ++selected_;
-            else if(e.key=='\n' && !e.repeat) { const uint8_t pages[] = {1,2,3,4,7,5}; enter(pages[selected_]); }
+        if(screen_==1 && SshService::awaitingTrust()) {
+            if (!e.repeat && key=='t') SshService::trustServer();
+            else if (!e.repeat && (key==27 || key=='\b')) SshService::cancel();
             return;
         }
-        if((key=='q' || e.key=='\b') && !e.repeat) { home(); return; }
+        if(screen_==1 && SshService::enteringPassword()) { SshService::editPassword(e); return; }
+        if(screen_==1 && SshService::editingSsh()) { SshService::editSsh(e); return; }
+        if (screen_ == Desktop) {
+            if (!e.repeat && (e.key == '\n' || right(e,key))) enter(Menu);
+            return;
+        }
+        const bool back = key == 'q' || key == '\b' || key == 27;
+        if (screen_ == Menu) {
+            if (up(e,key)) selected_ = (selected_ + 5) % 6;
+            else if (down(e,key)) selected_ = (selected_ + 1) % 6;
+            else if ((back || left(e,key)) && !e.repeat) enter(Desktop);
+            else if ((e.key == '\n' || right(e,key)) && !e.repeat) {
+                const uint8_t pages[] = {1,2,3,4,7,5};
+                enter(pages[selected_]);
+            }
+            return;
+        }
+        if (back && !e.repeat) {
+            if (screen_ == 6 && confirmUsbStop_) confirmUsbStop_ = false;
+            else if (screen_ == 6) enter(5);
+            else if (screen_ == 1 && SshService::view() != 0) SshService::cancel();
+            else leaveApp(Menu);
+            return;
+        }
         if(screen_==1) {
+            if (!e.repeat && e.key == '\n' && SshService::view() == 0) {
+                if (SshService::wifiReady()) SshService::beginSshSetup();
+                else SshService::scanWifi();
+                return;
+            }
             if(!e.repeat && key=='c') { SshService::scanWifi(); return; }
             if(!e.repeat && key=='h') { SshService::showSaved(); return; }
             if(!e.repeat && key=='d') { SshService::connect(); return; }
@@ -72,10 +105,16 @@ public:
             return;
         }
         if(screen_==3 && !e.repeat) {
-            if(key>='1' && key<='9' && key-'1'<IrRemote::buttonCount()) { irButton_=key-'1'; IrRemote::sendButton(irButton_); }
-            if(key=='n') { IrRemote::nextProfile(); irButton_=255; }
-            if(key=='b') { IrRemote::previousProfile(); irButton_=255; }
-            if(key=='r') { IrRemote::loadProfile(); irButton_=255; }
+            const int count = IrRemote::buttonCount();
+            if (count && e.key == '\n') IrRemote::sendButton(irButton_);
+            else if (count && left(e,key)) irButton_ = (irButton_ + count - 1) % count;
+            else if (count && right(e,key)) irButton_ = (irButton_ + 1) % count;
+            else if (count && up(e,key) && irButton_ >= 3) irButton_ -= 3;
+            else if (count && down(e,key) && irButton_ + 3 < count) irButton_ += 3;
+            else if(key>='1' && key<='9' && key-'1'<IrRemote::buttonCount()) { irButton_=key-'1'; IrRemote::sendButton(irButton_); }
+            if(key=='n') { IrRemote::nextProfile(); irButton_=0; }
+            if(key=='b') { IrRemote::previousProfile(); irButton_=0; }
+            if(key=='r') { IrRemote::loadProfile(); irButton_=0; }
         } else if(screen_==5) {
             if(up(e,key)) setting_=(setting_+3)%4;
             else if(down(e,key)) setting_=(setting_+1)%4;
@@ -95,7 +134,8 @@ public:
     void draw() override {
         Ui::clear();
         switch(screen_) {
-        case 0: drawHome(); break;
+        case Desktop: drawDesktop(); break;
+        case Menu: drawMenu(); break;
         case 1: drawSsh(); break;
         case 2: drawKeyboard(); break;
         case 3: drawIr(); break;
@@ -107,18 +147,20 @@ public:
         Ui::present();
     }
 private:
-    uint8_t screen_=0,selected_=0,setting_=0,irButton_=255;
+    static constexpr uint8_t Desktop = 0, Menu = 8;
+    uint8_t idleFrame_ = 0;
+    uint8_t screen_=Desktop,selected_=0,setting_=0,irButton_=0;
     bool diagnostics_=false;
     bool confirmUsbStop_=false;
     static bool up(const InputEvent& e,char key) { return e.code==0x52 || key=='w' || key=='k'; }
     static bool down(const InputEvent& e,char key) { return e.code==0x51 || key=='s' || key=='j'; }
     static bool left(const InputEvent& e,char key) { return e.code==0x50 || key=='a'; }
     static bool right(const InputEvent& e,char key) { return e.code==0x4f || key=='d'; }
-    void home() {
+    void leaveApp(uint8_t destination) {
         if(screen_==1) SshService::disconnect();
         if(screen_==4) SdStorage::end();
         if(screen_==7) Recorder::end();
-        KeyboardManager::setActive(false); screen_=0;
+        KeyboardManager::setActive(false); screen_=destination;
     }
     void enter(uint8_t page) {
         screen_=page;
@@ -131,21 +173,36 @@ private:
         if(setting_==1) MediaPlayer::setVolume(constrain(AppSettings::volume()+direction*5,0,100));
         if(setting_==2) AppSettings::setVideoFps(AppSettings::videoFps()+direction);
     }
-    void drawHome() {
+    void drawDesktop() {
         Ui::header("Cardputer Hub");
-        const char* names[]={"SSH Terminal","Keyboard","IR Remote","SD Storage","Recorder","Settings"};
-        const Ui::Icon marks[]={Ui::Icon::Terminal,Ui::Icon::Keyboard,Ui::Icon::Infrared,
-            Ui::Icon::Storage,Ui::Icon::Recorder,Ui::Icon::Settings};
-        for(int i=0;i<6;++i) {
-            const int x=5+(i%2)*117, y=24+(i/2)*32;
-            const bool active=i==selected_;
-            const uint16_t bg=active?Ui::selected():Ui::surface();
-            const uint16_t fg=active?Ui::onSelected():Ui::text();
-            Ui::card(x,y,113,28,active);
-            Ui::icon(marks[i],x+6,y+6,fg);
-            Ui::label(x+28,y+10,80,names[i],fg,bg);
+        const uint16_t colors[] = {Ui::background(), 0x1082, 0x4208, 0xff59, 0xfb84, 0xc746};
+        const auto& sprite = EousIdle::frames[idleFrame_];
+        for (int y = 0; y < 48; ++y) {
+            for (int x = 0; x < 48; ++x) {
+                const uint8_t pair = sprite[y * 24 + x / 2];
+                const uint8_t color = x % 2 ? pair & 15 : pair >> 4;
+                if (color) Ui::canvas().fillRect(72 + x*2, 21 + y*2, 2, 2, colors[color]);
+            }
         }
-        Ui::footer("Arrows:move  Enter:open");
+        Ui::footer("Enter: applications");
+    }
+    void drawMenu() {
+        Ui::header("Applications");
+        const char* names[] = {"SSH Terminal","Keyboard","IR Remote","SD Storage","Recorder","Settings"};
+        const Ui::Icon marks[] = {Ui::Icon::Terminal,Ui::Icon::Keyboard,Ui::Icon::Infrared,
+                                  Ui::Icon::Storage,Ui::Icon::Recorder,Ui::Icon::Settings};
+        const int first = std::max(0, static_cast<int>(selected_) - 3);
+        for (int row = 0; row < 4; ++row) {
+            const int i = first + row, y = 21 + row*24;
+            const bool active = i == selected_;
+            const auto fg = active ? Ui::onSelected() : Ui::text();
+            const auto bg = active ? Ui::selected() : Ui::surface();
+            Ui::card(4,y,226,23,active);
+            Ui::icon(marks[i],12,y+3,fg);
+            Ui::label(40,y+7,175,names[i],fg,bg);
+        }
+        Ui::scrollBar(235,22,94,first,4,6);
+        Ui::footer("Up/Down:select  Enter:OK  BS:back");
     }
     void drawSsh() {
         Ui::header("SSH Terminal",Ui::Icon::Terminal);
@@ -238,12 +295,12 @@ private:
             }
             Ui::line(98,SshService::status(),Ui::muted());
             Ui::card(6,108,228,12,true);
-            Ui::label(78,110,150,"I: SSH login",Ui::onSelected(),Ui::selected());
+            Ui::label(78,110,150,"OK: SSH login",Ui::onSelected(),Ui::selected());
             Ui::footer("C:scan H:saved E:password Fn+Q:home"); return;
         }
         Ui::line(26,SshService::status(),Ui::warning());
         Ui::card(6,45,228,22,true);
-        Ui::label(14,52,212,"C: Scan Wi-Fi",Ui::onSelected(),Ui::selected());
+        Ui::label(14,52,212,"OK: Scan Wi-Fi",Ui::onSelected(),Ui::selected());
         Ui::card(6,72,228,20);
         Ui::label(14,78,212,"H: Saved connections",Ui::text(),Ui::surface());
         Ui::line(104,"D:SD config  I:SSH login",Ui::muted());
@@ -288,7 +345,7 @@ private:
             Ui::label(x+4,y+4,66,label,active?Ui::onSelected():Ui::text(),active?Ui::selected():Ui::surface());
         }
         Ui::line(109,IrRemote::status(),Ui::warning());
-        Ui::footer("1-9:send B/N:device R:reload Fn+Q:home");
+        Ui::footer("Arrows:pick OK:send B/N:device BS:back");
     }
     void drawSettings() {
         Ui::header("Settings",Ui::Icon::Settings);
